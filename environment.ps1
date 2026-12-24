@@ -44,38 +44,49 @@ function Get-ExpressStatus {
   if (-not $Node.Ready) {
     return [pscustomobject]@{ Ready = $false; Message = '请先修复 Node.js，再检测 Express。' }
   }
-  $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $npm) {
-    return [pscustomobject]@{ Ready = $false; Message = '未找到 npm，请修复 Node.js/npm 安装。' }
-  }
   Push-Location $root
   try {
-    $result = & $npm.Source ls express --depth=0 --json 2>&1
-    $code = $LASTEXITCODE
-  } catch {
-    return [pscustomobject]@{ Ready = $false; Message = "无法运行 npm 检测 Express：$($_.Exception.Message)" }
-  } finally { Pop-Location }
-  if ($code -ne 0) {
-    return [pscustomobject]@{ Ready = $false; Message = 'Express 未安装、不符合项目要求或依赖树异常；可选择安装项目依赖。' }
-  }
-  try {
-    $data = ($result | Out-String) | ConvertFrom-Json -ErrorAction Stop
-    $version = $data.dependencies.express.version
-    if (-not $version) { throw '未返回 Express 版本' }
-  } catch {
-    return [pscustomobject]@{ Ready = $false; Message = "Express 检测结果无法解析：$($_.Exception.Message)" }
-  }
-  Push-Location $root
-  try {
-    & $Node.Path -e "require('express')" 2>$null
+    $version = & $Node.Path -p "require('./node_modules/express/package.json').version" 2>$null
     $code = $LASTEXITCODE
   } catch {
     return [pscustomobject]@{ Ready = $false; Message = "Express 加载检测失败：$($_.Exception.Message)" }
   } finally { Pop-Location }
   if ($code -ne 0) {
-    return [pscustomobject]@{ Ready = $false; Message = 'Express 已安装但无法加载；可选择安装项目依赖。' }
+    return [pscustomobject]@{ Ready = $false; Message = 'Express 未安装、无法加载或依赖异常；可选择安装项目依赖。' }
+  }
+  $version = ($version | Out-String).Trim()
+  if (-not $version) {
+    return [pscustomobject]@{ Ready = $false; Message = 'Express 检测结果无法解析；可选择安装项目依赖。' }
   }
   return [pscustomobject]@{ Ready = $true; Message = "Express $version 符合项目依赖要求。" }
+}
+
+function Get-NpmStatus {
+  param($Node)
+
+  $runtimeRoot = Join-Path $root 'runtime'
+  $bundledCliCandidates = @(
+    (Join-Path $runtimeRoot 'node_modules\npm\bin\npm-cli.js'),
+    (Join-Path $runtimeRoot 'lib\node_modules\npm\bin\npm-cli.js'),
+    (Join-Path $runtimeRoot 'npm-cli.js')
+  )
+  foreach ($cli in $bundledCliCandidates) {
+    if (Test-Path -LiteralPath $cli -PathType Leaf) {
+      return [pscustomobject]@{ Ready = $true; Kind = 'node-cli'; Path = [IO.Path]::GetFullPath($cli); Message = '找到内置 npm。' }
+    }
+  }
+
+  $bundledCmd = Join-Path $runtimeRoot 'npm.cmd'
+  if (Test-Path -LiteralPath $bundledCmd -PathType Leaf) {
+    return [pscustomobject]@{ Ready = $true; Kind = 'command'; Path = [IO.Path]::GetFullPath($bundledCmd); Message = '找到内置 npm。' }
+  }
+
+  $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($npm) {
+    return [pscustomobject]@{ Ready = $true; Kind = 'command'; Path = $npm.Source; Message = '找到系统 npm。' }
+  }
+
+  return [pscustomobject]@{ Ready = $false; Kind = $null; Path = $null; Message = '未找到 npm。请安装项目内置 npm，或安装 Node.js/npm。' }
 }
 
 function Get-OllamaStatus {
@@ -199,12 +210,16 @@ function Install-Node {
 function Install-Dependencies {
   $node = Get-NodeStatus
   if (-not $node.Ready) { Write-Host $node.Message; return }
-  $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $npm) { Write-Host '未找到 npm，请修复 Node.js/npm 安装。'; return }
+  $npm = Get-NpmStatus $node
+  if (-not $npm.Ready) { Write-Host $npm.Message; return }
   if (-not (Confirm-Action '将在项目目录运行 npm install，可能联网、执行依赖脚本并更新锁文件。')) { return }
   Push-Location $root
   try {
-    & $npm.Source install
+    if ($npm.Kind -eq 'node-cli') {
+      & $node.Path $npm.Path install
+    } else {
+      & $npm.Path install
+    }
     $code = $LASTEXITCODE
   } catch {
     Write-Host "无法运行依赖安装命令：$($_.Exception.Message)"
