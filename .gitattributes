@@ -1,0 +1,16 @@
+# Normalize source-controlled text files.
+* text=auto
+
+# Windows command and PowerShell scripts must retain Windows line endings.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Keep binary assets and SQLite databases out of text conversion.
+*.db binary
+*.db-journal binary
+*.db-shm binary
+*.db-wal binary
+*.png binary
+*.ico binary
+*.webp binary
