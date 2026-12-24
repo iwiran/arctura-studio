@@ -9,5 +9,21 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-node "%~dp0server.js" --open-browser
+set "NODE_EXECUTABLE="
+if exist "%~dp0runtime\node.exe" (
+ set "NODE_EXECUTABLE=%~dp0runtime\node.exe"
+ set "NODE_SOURCE=内置 Node.js"
+) else (
+ where node.exe >nul 2>nul
+ if not errorlevel 1 (
+  set "NODE_EXECUTABLE=node.exe"
+  set "NODE_SOURCE=系统 Node.js"
+ ) else (
+  echo 未找到 Node.js。请安装 Node.js，或确保 runtime\node.exe 已随项目提供。
+  pause
+  exit /b 1
+ )
+)
+echo 使用%NODE_SOURCE%：%NODE_EXECUTABLE%
+"%NODE_EXECUTABLE%" "%~dp0server.js" --open-browser
 if errorlevel 1 pause

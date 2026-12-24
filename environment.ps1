@@ -4,27 +4,39 @@ $root = [IO.Path]::GetFullPath($(if ($env:ARCTURA_STUDIO_ROOT) { $env:ARCTURA_ST
 $serverPath = [IO.Path]::GetFullPath((Join-Path $root 'server.js'))
 
 function Get-NodeStatus {
-  $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if (-not $node) {
+  $nodePath = $null
+  if ($env:ARCTURA_NODE_EXE -and (Test-Path -LiteralPath $env:ARCTURA_NODE_EXE -PathType Leaf)) {
+    $nodePath = [IO.Path]::GetFullPath($env:ARCTURA_NODE_EXE)
+  } else {
+    $bundledNode = Join-Path $root 'runtime\node.exe'
+    if (Test-Path -LiteralPath $bundledNode -PathType Leaf) {
+      $nodePath = [IO.Path]::GetFullPath($bundledNode)
+    } else {
+      $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($node) { $nodePath = $node.Source }
+    }
+  }
+  if (-not $nodePath) {
     return [pscustomobject]@{ Ready = $false; Message = '未找到 Node.js，请安装 Node.js 22 或更高版本。'; Path = $null }
   }
-  try { $version = (& $node.Source --version 2>$null) } catch {
-    return [pscustomobject]@{ Ready = $false; Message = "无法运行 Node.js：$($_.Exception.Message)"; Path = $node.Source }
+  try { $version = (& $nodePath --version 2>$null) } catch {
+    return [pscustomobject]@{ Ready = $false; Message = "无法运行 Node.js：$($_.Exception.Message)"; Path = $nodePath }
   }
   if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(\d+)\.') {
-    return [pscustomobject]@{ Ready = $false; Message = 'Node.js 版本检测失败。'; Path = $node.Source }
+    return [pscustomobject]@{ Ready = $false; Message = 'Node.js 版本检测失败。'; Path = $nodePath }
   }
   $major = [int]$Matches[1]
   if ($major -lt 22) {
-    return [pscustomobject]@{ Ready = $false; Message = "Node.js $version 版本过低，需要 22 或更高版本。"; Path = $node.Source }
+    return [pscustomobject]@{ Ready = $false; Message = "Node.js $version 版本过低，需要 22 或更高版本。"; Path = $nodePath }
   }
-  try { & $node.Source -e "require('node:sqlite')" 2>$null } catch {
-    return [pscustomobject]@{ Ready = $false; Message = "Node.js 模块检测失败：$($_.Exception.Message)"; Path = $node.Source }
+  try { & $nodePath -e "require('node:sqlite')" 2>$null } catch {
+    return [pscustomobject]@{ Ready = $false; Message = "Node.js 模块检测失败：$($_.Exception.Message)"; Path = $nodePath }
   }
   if ($LASTEXITCODE -ne 0) {
-    return [pscustomobject]@{ Ready = $false; Message = "Node.js $version 无法使用 node:sqlite，请安装支持该模块的较新版本。"; Path = $node.Source }
+    return [pscustomobject]@{ Ready = $false; Message = "Node.js $version 无法使用 node:sqlite，请安装支持该模块的较新版本。"; Path = $nodePath }
   }
-  return [pscustomobject]@{ Ready = $true; Message = "Node.js $version 可用。"; Path = $node.Source }
+  $source = if ($nodePath -ieq [IO.Path]::GetFullPath((Join-Path $root 'runtime\node.exe'))) { '内置' } else { '系统' }
+  return [pscustomobject]@{ Ready = $true; Message = "$source Node.js $version 可用。"; Path = $nodePath }
 }
 
 function Get-ExpressStatus {
