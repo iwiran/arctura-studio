@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arctura Writer</title>
+  <link rel="icon" type="image/x-icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="layout">
+    <!-- 顶端品牌通栏 -->
+    <header id="topbar">
+      <svg class="brand-logo" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" title="Arctura Writer">
+        <!-- 摊开的书页 -->
+        <path d="M2.5 4.5h5.5a4 4 0 0 1 4 4v12.5a3 3 0 0 0-3-3H2.5z" />
+        <path d="M21.5 4.5H16a4 4 0 0 0-4 4v12.5a3 3 0 0 1 3-3h6.5z" />
+      </svg>
+      <h1>Arctura Writer</h1>
+      <span class="tagline">本地化 AI 长篇叙事引擎</span>
+      <button id="btn-open-settings" class="icon-btn" title="工具" style="margin-left:auto">⚙</button>
+    </header>
+    <!-- 左栏：项目与章节 -->
+    <aside id="sidebar">
+      <div class="side-block">
+        <div class="side-title">
+          <span>作品</span>
+          <button id="btn-new-project" class="icon-btn" title="新建作品">＋</button>
+        </div>
+        <ul id="project-list" class="list"></ul>
+      </div>
+      <div class="side-block grow">
+        <div class="side-title">
+          <span>章节</span>
+          <button id="btn-new-chapter" class="icon-btn" title="新建章节">＋</button>
+        </div>
+        <select id="chapter-view-mode" aria-label="章节列表显示方式" title="分卷视图仅改变显示，不改变实际章节顺序">
+          <option value="order">按章节顺序</option>
+          <option value="volume">按卷分组</option>
+        </select>
+        <ul id="chapter-list" class="list"></ul>
+      </div>
+      <div class="side-block">
+        <div class="side-title"><span>状态</span></div>
+        <div id="status-bar" class="muted small">未连接</div>
+      </div>
+    </aside>
+
+    <!-- 中栏：编辑器 -->
+    <main id="editor-pane">
+      <div id="editor-toolbar">
+        <span class="badge">章节定稿</span>
+        <input id="chapter-title" type="text" placeholder="章节标题" disabled />
+        <span id="char-count" class="muted small">0 字</span>
+        <button id="btn-save" class="btn" disabled>保存 (Ctrl+S)</button>
+        <button id="btn-versions" class="btn" disabled>版本比较与恢复</button>
+      </div>
+      <div id="chapter-versions" class="output" hidden></div>
+      <div id="ai-actions">
+        <button class="btn act" data-act="续写" disabled>续写</button>
+        <button class="btn act" data-act="润色" disabled>润色</button>
+        <button class="btn act" data-act="改写" disabled>改写选中</button>
+        <button class="btn act" data-act="取名" disabled>取名</button>
+        <button class="btn act" data-act="大纲" disabled>生成大纲</button>
+        <button class="btn act danger" id="btn-delete-chapter" disabled>删除章节</button>
+      </div>
+      <textarea id="chapter-content" placeholder="在左侧选择或新建章节后开始写作…" disabled spellcheck="false"></textarea>
+    </main>
+
+    <!-- 右栏：AI 面板 -->
+    <section id="right-pane">
+      <div id="tabs">
+        <button class="tab active" data-tab="chat">AI 对话</button>
+        <button class="tab" data-tab="analysis">书稿分析</button>
+        <button class="tab" data-tab="search">语义检索</button>
+        <button class="tab" data-tab="bible">故事圣经</button>
+      </div>
+
+      <div id="tab-chat" class="tab-page active">
+        <div class="row">
+          <label>模型</label>
+          <select id="chat-model"></select>
+          <label class="checkbox" title="发送时自动附带故事圣经上下文（Premise/风格/实体/伏笔/前情摘要）">
+            <input type="checkbox" id="chat-bible-inject" /> 注入圣经
+          </label>
+          <button id="btn-clear-chat" class="btn small">清空</button>
+        </div>
+        <div id="chat-log"></div>
+        <div class="row">
+          <textarea id="chat-input" rows="3" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          <button id="btn-send" class="btn primary">发送</button>
+        </div>
+      </div>
+
+      <div id="tab-analysis" class="tab-page">
+        <div class="row wrap">
+          <button id="btn-book-summary" class="btn">生成全书摘要</button>
+          <button id="btn-chapter-summary" class="btn">摘要当前章</button>
+          <button id="btn-characters" class="btn">提取人物档案</button>
+          <button id="btn-consistency" class="btn">一致性检查</button>
+          <button id="btn-continuity-audit" class="btn" title="对左侧勾选的章节做跨章防漂移审计（未勾选则审计全书）">跨章审计</button>
+          <button id="btn-show-characters" class="btn">查看人物档案</button>
+        </div>
+        <pre id="analysis-output" class="output">选择模型后点击按钮开始分析…</pre>
+        <div class="bible-block">
+          <div class="bible-title">跨章审计历史与人工处理</div>
+          <div class="muted small">审计按勾选章节执行（未勾选为全书），每章仅发送前 4000 字符；模型发现需作者核实。</div>
+          <button id="btn-audit-history" class="btn small">刷新审计历史</button>
+          <div id="audit-history" class="relation-list"></div>
+        </div>
+        <div class="bible-block">
+          <div class="bible-title">基于明确记录的遗忘元素提醒</div>
+          <div class="muted small">仅统计账本中“角色出场 / 情节线 / 未回收伏笔”的有效定稿来源；按当前章节截止，不自动改稿。</div>
+          <div class="row wrap">
+            <label>间隔章节数 <input id="reminder-threshold" type="number" min="1" step="1" value="5" /></label>
+            <input id="reminder-excluded" type="text" placeholder="排除的对象名称，用逗号分隔" />
+            <button id="btn-reminder-load" class="btn small">载入配置</button>
+            <button id="btn-reminder-run" class="btn small">保存配置并查看</button>
+          </div>
+          <pre id="reminder-output" class="output"></pre>
+        </div>
+      </div>
+
+      <div id="tab-search" class="tab-page">
+        <div class="row">
+          <input id="search-query" type="text" placeholder="用自然语言检索全书，如：第一次出现玉佩的地方" />
+          <button id="btn-search" class="btn primary">检索</button>
+        </div>
+        <div class="row wrap">
+          <label>向量模型</label>
+          <select id="embed-model"></select>
+          <button id="btn-reindex" class="btn">重建当前作品索引</button>
+          <span id="index-status" class="muted small"></span>
+        </div>
+        <div id="search-results" class="output"></div>
+      </div>
+
+      <div id="tab-bible" class="tab-page">
+        <div class="bible-block">
+          <div class="bible-title">意图与约束（按预算注入，模型未必遵循）</div>
+          <label class="small muted">一句话故事核心 Premise</label>
+          <textarea id="bible-premise" rows="2" placeholder="用一句话锁定这个故事……"></textarea>
+          <label class="small muted">主题 / 情感核心</label>
+          <textarea id="bible-theme" rows="2" placeholder="例如：救赎与代价"></textarea>
+          <label class="small muted">风格与叙事要求</label>
+          <textarea id="bible-style" rows="3" placeholder="视角、人称、节奏、句式偏好……"></textarea>
+          <label class="small muted">禁忌与边界（不可违反）</label>
+          <textarea id="bible-constraints" rows="3" placeholder="例如：主角不得死亡；不得出现科技元素……"></textarea>
+          <label class="small muted">备选方向</label>
+          <textarea id="bible-alternatives" rows="2" placeholder="考虑过但未采用的走向，防止反复推翻"></textarea>
+          <div class="row">
+            <button id="btn-save-bible" class="btn primary small">保存圣经</button>
+            <span id="bible-status" class="muted small"></span>
+          </div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">实体档案（角色 / 地点 / 事件 / 秘密 / 组织 / 道具）</div>
+          <div class="row wrap">
+            <select id="entity-type-filter">
+              <option value="">全部类型</option>
+              <option>角色</option><option>地点</option><option>事件</option>
+              <option>秘密</option><option>组织</option><option>道具</option><option>其他</option>
+            </select>
+            <input id="entity-search" type="text" placeholder="搜索实体…" />
+            <button id="btn-refresh-bible" class="btn small">刷新</button>
+          </div>
+          <div class="row wrap entity-form">
+            <input id="ent-name" type="text" placeholder="名称" />
+            <select id="ent-type">
+              <option>角色</option><option>地点</option><option>事件</option>
+              <option>秘密</option><option>组织</option><option>道具</option><option>其他</option>
+            </select>
+            <input id="ent-role" type="text" placeholder="定位（主角/反派…）" />
+            <input id="ent-tags" type="text" placeholder="标签（逗号分隔）" />
+            <input id="ent-info" type="text" placeholder="档案信息（人工维护，AI 不会覆盖）" />
+            <select id="ent-reveal-state" title="隐藏实体及秘密的揭示状态">
+              <option value="unrevealed">未揭示</option><option value="hint">可暗示</option><option value="revealed">已揭示</option>
+            </select>
+            <select id="ent-reveal-chapter" title="已揭示状态从所选章节开始生效"><option value="">不限制揭示章节</option></select>
+            <input id="ent-reveal-hint" type="text" placeholder="可暗示时允许注入的安全提示（作者填写）" />
+            <button id="btn-entity-save" class="btn small primary">添加实体</button>
+            <button id="btn-entity-cancel" class="btn small" style="display:none">取消编辑</button>
+          </div>
+          <div id="entity-list" class="entity-list"></div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">实体关系</div>
+          <div class="row wrap">
+            <select id="rel-from"></select>
+            <input id="rel-type" type="text" placeholder="关系（师徒/敌对…）" />
+            <select id="rel-to"></select>
+            <input id="rel-note" type="text" placeholder="备注（可选）" />
+            <button id="btn-add-relation" class="btn small">添加关系</button>
+          </div>
+          <div id="relation-list" class="relation-list"></div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">动态状态账本（防回退：身体状态 / 物品归属 / 未回收伏笔）</div>
+          <div class="row wrap">
+            <input id="ledger-name" type="text" placeholder="对象（人物/物品/伏笔）" />
+            <select id="ledger-kind">
+              <option>身体状态</option><option>物品归属</option><option>位置</option>
+              <option>伏笔</option><option>角色出场</option><option>情节线</option><option>未回收伏笔</option><option>其他</option>
+            </select>
+            <input id="ledger-state" type="text" placeholder="当前状态，如：左臂骨折未愈" />
+            <button id="btn-ledger-add" class="btn small primary">记录 / 更新</button>
+          </div>
+          <div id="ledger-list" class="relation-list"></div>
+          <div class="muted small">手动记录使用当前章节和选中场景作为来源；旧记录或来源未知状态不会自动作为前情注入。</div>
+          <div class="row wrap">
+            <button id="btn-ledger-propose" class="btn small">从已保存来源生成状态候选</button>
+            <button id="btn-ledger-refresh" class="btn small">刷新候选与历史</button>
+          </div>
+          <div class="muted small">AI 候选需逐条确认才会更新账本；来源最多发送 12000 字给所选模型。</div>
+          <div id="ledger-candidates" class="relation-list"></div>
+          <details><summary>账本变更历史</summary><div id="ledger-history" class="relation-list"></div></details>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">章节大纲（目标 / POV / 钩子 / 节拍 / 状态）</div>
+          <div class="row wrap">
+            <input id="chapter-volume" type="text" placeholder="当前章节分卷名（随保存章节提交，用于左侧分卷分组）" />
+          </div>
+          <div id="outline-list" class="entity-list"></div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">写作戒律模板库（一键填入上方"禁忌与边界 / 风格要求"）</div>
+          <div class="row wrap">
+            <input id="precept-name" type="text" placeholder="模板名称，如：冷硬派戒律" />
+            <textarea id="precept-constraints" rows="2" placeholder="禁忌与边界条目（每行一条）"></textarea>
+            <textarea id="precept-style" rows="2" placeholder="风格与叙事要求（每行一条）"></textarea>
+            <button id="btn-precept-save" class="btn small primary">保存模板</button>
+            <button id="btn-precept-cancel" class="btn small" style="display:none">取消编辑</button>
+          </div>
+          <div id="precept-list" class="relation-list"></div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">场景节拍 Beats 与受约束生成</div>
+          <div id="current-writing-chapter" class="muted small">请先选择章节；未分配的历史节拍可手动归属。</div>
+          <div class="row wrap">
+            <input id="beat-input" type="text" placeholder="场景指令，如：主角初遇反派，埋下玉佩伏笔" />
+            <select id="write-model"></select>
+            <select id="beat-intensity" title="本节拍情感强度（1-5，用于节奏图）">
+              <option value="0">强度：未标</option>
+              <option value="1">强度 1</option><option value="2">强度 2</option>
+              <option value="3">强度 3</option><option value="4">强度 4</option>
+              <option value="5">强度 5</option>
+            </select>
+            <select id="context-beat" title="生成和预览使用的当前节拍"><option value="">不指定节拍</option></select>
+            <select id="context-scene" title="生成和预览的位置"><option value="">在当前章节末尾生成</option></select>
+            <input id="scene-target-words" type="number" min="0" step="100" placeholder="目标字数" title="字数锚点：约束本场景篇幅，防止仓促收尾" />
+            <label class="checkbox" title="物理减速：放慢节奏，逐拍展开动作与感官细节"><input type="checkbox" id="scene-slowmo" /> 物理减速</label>
+            <label class="checkbox" title="使用允许的上下文进行生成后辅助检查；未揭示的秘密无法核验"><input type="checkbox" id="scene-check" /> 生成后辅助检查</label>
+            <button id="btn-add-beat" class="btn small">添加节拍</button>
+            <button id="btn-gen-scene" class="btn small primary">按指令生成场景</button>
+            <button id="btn-stitch-chapter" class="btn small" title="把左侧勾选的章节按四支柱统稿成一章">统稿勾选章节</button>
+            <button id="btn-save-scene" class="btn small" style="display:none">保存为场景草稿</button>
+          </div>
+          <div class="muted small">前情按位置选择；若前一场为草稿会明确提示。针对已有场景生成的是替代草稿，保存时追加到草稿列表，不覆盖原场景。</div>
+          <div id="scene-target-label" class="muted small"></div>
+          <div id="beat-list" class="beat-list"></div>
+          <div id="unassigned-beat-list" class="beat-list"></div>
+          <div class="row wrap">
+            <span class="muted small">节奏图（节拍情感强度 1-5）：</span>
+            <div id="rhythm-chart" class="rhythm-chart"></div>
+          </div>
+          <div class="row wrap">
+            <span class="muted small">钩子节奏图（各章章末钩子类型序列，来自章节大纲层）：</span>
+            <button id="btn-refresh-hooks" class="btn small">刷新钩子图</button>
+            <div id="hook-chart" class="rhythm-chart"></div>
+          </div>
+          <pre id="scene-output" class="output" style="display:none"></pre>
+          <pre id="scene-check-output" class="output" style="display:none"></pre>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">当前章节的场景草稿（独立于定稿）</div>
+          <div class="muted small">生成结果保存为草稿；人工修改停顿约 2 秒后自动保存，失败时保留编辑并提示。接受时可追加章末或插入章节编辑器光标处。</div>
+          <button id="btn-add-scene-draft" class="btn small">新建空白场景草稿</button>
+          <div id="scene-draft-list" class="scene-draft-list"></div>
+        </div>
+
+        <div class="bible-block">
+          <div class="bible-title">Active Context 预览（故事资料；生成指令及系统规则另附）</div>
+          <div class="row">
+            <button id="btn-preview-context" class="btn small">预览上下文包</button>
+          </div>
+          <pre id="context-preview" class="output"></pre>
+        </div>
+      </div>
+
+      <div class="row">
+        <label>分析用模型</label>
+        <select id="analyze-model"></select>
+      </div>
+    </section>
+  </div>
+  <!-- 工具弹窗 -->
+  <div id="settings-overlay" class="overlay" style="display:none">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>工具</strong>
+        <button id="btn-close-settings" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="settings-tabs" role="tablist" aria-label="工具类别">
+        <button id="settings-tab-llm" class="tab active" role="tab" aria-selected="true" aria-controls="settings-llm">LLM 设置</button>
+        <button id="settings-tab-backup" class="tab" role="tab" aria-selected="false" aria-controls="settings-backup">备份与恢复</button>
+        <button id="settings-tab-export" class="tab" role="tab" aria-selected="false" aria-controls="settings-export">导出</button>
+      </div>
+      <div id="settings-llm" class="modal-body" role="tabpanel" aria-labelledby="settings-tab-llm">
+        <p class="muted small">兼容 OpenAI API 的服务（如 DeepSeek / OpenAI / 硅基流动 / vLLM 等）可配置多个。API Key 以明文存放在本地 SQLite 中，请注意保管。列表下方模型选择将自动合并「本地 Ollama + 远程 Provider」。</p>
+        <p class="muted small">远程请求可能发送正文、草稿、圣经、指令、聊天、分析材料和向量化文本；模型列表和连接测试也会联系所配置的地址。</p>
+        <label><input id="local-only" type="checkbox" /> 仅本地模型（禁止远程模型和 Provider 连接测试）</label>
+        <div id="provider-list" class="entity-list"></div>
+        <div class="bible-title" style="margin-top:12px">新增 / 编辑 Provider</div>
+        <div class="row wrap provider-form">
+          <input id="provider-name" type="text" placeholder="名称（如 DeepSeek）" />
+          <input id="provider-base" type="text" placeholder="Base URL（如 https://api.deepseek.com/v1）" />
+          <input id="provider-key" type="password" placeholder="API Key（可留空）" />
+          <input id="provider-embed" type="text" placeholder="向量模型名（可选，如 text-embedding-3-small）" />
+          <input id="provider-rerank" type="text" placeholder="Rerank 模型名（后续可扩展）" disabled title="后续可扩展" />
+          <input id="provider-manual" type="text" placeholder="手动模型名（逗号分隔，远程拉取失败时使用）" />
+        </div>
+        <div class="row">
+          <button id="btn-provider-save" class="btn small primary">保存 Provider</button>
+          <button id="btn-provider-cancel" class="btn small" style="display:none">取消编辑</button>
+          <span id="provider-status" class="muted small"></span>
+        </div>
+        <div class="row wrap" style="margin-top:10px">
+          <label>手动模型名</label>
+          <input id="manual-model-input" type="text" placeholder="手填模型名（回车添加，用于远程列表拉取失败时）" />
+          <select id="manual-model-provider"><option value="">选择 Provider…</option></select>
+          <button id="btn-add-manual-model" class="btn small">添加</button>
+          <span class="muted small">手填模型仅本次会话有效。</span>
+        </div>
+      </div>
+      <div id="settings-backup" class="modal-body" role="tabpanel" aria-labelledby="settings-tab-backup" hidden>
+        <div class="bible-title">备份作品</div>
+        <p class="muted small">默认选择全部作品，也可取消勾选部分作品。请先保存章节、场景和各表单；未保存的页面编辑不会进入备份。</p>
+        <p class="muted small">作品包包含正文、隐藏设定、草稿、历史版本及审计记录，请妥善保管。模型配置、API Key、远程授权、全局模板和向量索引不包含在内；导入后需重建索引。单个作品包上限为 25 MiB。</p>
+        <label><input id="backup-select-all" type="checkbox" checked /> 全选作品</label>
+        <div id="backup-project-list" class="entity-list"></div>
+        <div><button id="btn-backup-export" class="btn small primary">下载作品包</button></div>
+        <div class="bible-title">导入作品包</div>
+        <p class="muted small">选择本应用导出的作品包并预览。相同作品默认导入为新副本，取消勾选可跳过；同名不代表同一作品。不会覆盖或合并已有作品。</p>
+        <input id="backup-file" type="file" accept=".json,application/json" aria-label="选择作品包" />
+        <div id="backup-preview" class="entity-list"></div>
+        <div><button id="btn-backup-import" class="btn small primary" disabled>导入所选作品</button></div>
+        <p id="backup-status" class="muted small" role="status" aria-live="polite"></p>
+        <p class="muted small">需要包含模型配置、密钥及授权的整库快照时，请参阅用户指南；快照含明文密钥，恢复前须停止所有使用该库的服务。</p>
+      </div>
+      <div id="settings-export" class="modal-body export-form" role="tabpanel" aria-labelledby="settings-tab-export" hidden>
+        <div class="bible-title">导出 EPUB</div>
+        <p class="muted small">仅导出指定作品已保存的章节定稿。故事圣经、节拍、草稿、历史版本和模型配置不会进入电子书。</p>
+        <label for="export-project">作品</label>
+        <select id="export-project" required></select>
+        <label for="export-author">作者（可选）</label>
+        <input id="export-author" type="text" maxlength="200" placeholder="作者名" />
+        <label class="checkbox"><input id="export-toc" type="checkbox" checked /> 包含目录</label>
+        <label class="checkbox"><input id="export-volume" type="checkbox" checked /> 按分卷分组</label>
+        <div><button id="btn-export-epub" class="btn primary" disabled>下载 EPUB</button></div>
+        <p id="export-status" class="muted small" role="status" aria-live="polite">请选择要导出的作品。</p>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
